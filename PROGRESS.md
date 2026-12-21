@@ -14,10 +14,11 @@
 ## Not verified
 - codex, gemini and cursor-agent adapters (those CLIs aren't installed here). Flags come from their docs and may need adjusting.
 - Repeat runs (variance) and runs with `--yolo` on a real repo.
-- Fixes since 0.1.0 are unreleased on npm.
+- 0.1.1 is prepared (`package.json`, `CHANGELOG.md`) but not on npm. The owner publishes it with `npm publish`, then tags `v0.1.1`.
 - The GitHub Action has never run on GitHub (Actions billing is blocked on the owner's account), and never with a real agent in CI.
 
 ## Next
+- Owner: publish 0.1.1, then review the draft post in `docs/drafts/benchmark-post.md`.
 - Demo GIF for the README (asciinema/vhs of `init` + `run`).
 - Install codex/gemini and run all four agents on a real repo; fix the adapters.
 - (Done 2026-10-26) Published `benchmyrepo@0.1.0` to npm, tagged v0.1.0. `repobench` was taken, hence the rename. GitHub repo made public the same day.

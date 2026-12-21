@@ -1,6 +1,6 @@
 {
   "name": "benchmyrepo",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Benchmark the coding agents you already have on your own repo's merged PRs. Local, one command.",
   "type": "module",
   "bin": {
