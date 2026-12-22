@@ -11,9 +11,11 @@
 
 - (2026-11-23) GitHub Action (`action.yml`, `examples/benchmyrepo.yml`): daily npm release check for claude/codex/gemini, bench on a new release or by hand, README block + card committed by github-actions[bot]. New `readme` command. Tests no longer see agent credentials. Tested locally only: unit tests, actionlint + shellcheck, and the action's steps end to end on throwaway repos with fake agents.
 
+- (2026-12-21) `run --repeats N`: ranges instead of ranks. Tested with fake agents on the fixture repo and simulated results; no real agent has been run with it.
+
 ## Not verified
 - codex, gemini and cursor-agent adapters (those CLIs aren't installed here). Flags come from their docs and may need adjusting.
-- Repeat runs (variance) and runs with `--yolo` on a real repo.
+- `--repeats` with real agents, and runs with `--yolo` on a real repo.
 - 0.1.1 is prepared (`package.json`, `CHANGELOG.md`) but not on npm. The owner publishes it with `npm publish`, then tags `v0.1.1`.
 - The GitHub Action has never run on GitHub (Actions billing is blocked on the owner's account), and never with a real agent in CI.
 

@@ -10,6 +10,8 @@ export interface RunOptions {
   agents: string[];
   tasks: Task[];
   concurrency: number;
+  /** Attempts per task and agent (default 1). */
+  repeats?: number;
   timeoutMin: number;
   yolo: boolean;
   keep: boolean;
@@ -27,7 +29,9 @@ export async function runBenchmark(repoRoot: string, store: Store, config: Confi
   mkdirSync(join(runDir, "logs"), { recursive: true });
   setPromptDir(join(runDir, "logs"));
 
-  const done = new Set(store.readResults(runId).map((r) => `${r.taskId}|${r.agent}`));
+  const repeats = o.repeats ?? 1;
+  const key = (taskId: string, agent: string, attempt = 1) => `${taskId}|${agent}|${attempt}`;
+  const done = new Set(store.readResults(runId).map((r) => key(r.taskId, r.agent, r.attempt)));
   if (!o.resumeRunId) {
     store.writeRunMeta({
       runId,
@@ -36,22 +40,26 @@ export async function runBenchmark(repoRoot: string, store: Store, config: Confi
       agents: o.agents,
       taskIds: o.tasks.map((t) => t.id),
       yolo: o.yolo,
+      ...(repeats > 1 ? { repeats } : {}),
       tool: toolVersion(),
       agentVersions: await agentVersions(specs),
     });
   }
 
-  const jobs = o.tasks.flatMap((t) => specs.map((s) => ({ task: t, spec: s }))).filter((j) => !done.has(`${j.task.id}|${j.spec.label}`));
-  log(`Run ${runId}: ${o.tasks.length} task(s) × ${specs.length} agent(s) = ${jobs.length} job(s), ${o.concurrency} at a time.`);
+  // One full pass over the tasks after another, so a run that is cut short still has even coverage.
+  const jobs = Array.from({ length: repeats }, (_, i) => i + 1)
+    .flatMap((attempt) => o.tasks.flatMap((t) => specs.map((s) => ({ task: t, spec: s, attempt }))))
+    .filter((j) => !done.has(key(j.task.id, j.spec.label, j.attempt)));
+  log(`Run ${runId}: ${o.tasks.length} task(s) × ${specs.length} agent(s)${repeats > 1 ? ` × ${repeats} repeats` : ""} = ${jobs.length} job(s), ${o.concurrency} at a time.`);
 
   let finished = 0;
-  await pool(jobs, o.concurrency, async ({ task, spec }) => {
-    const r = await runOne(repoRoot, store, config, task, spec, o, runDir);
+  await pool(jobs, o.concurrency, async ({ task, spec, attempt }) => {
+    const r = await runOne(repoRoot, store, config, task, spec, o, runDir, repeats > 1 ? attempt : undefined);
     store.appendResult(runId, r);
     finished++;
     const mark = r.passed ? "✓" : "✗";
     const cost = r.costUsd !== undefined ? ` $${r.costUsd.toFixed(2)}` : "";
-    log(`  [${finished}/${jobs.length}] ${mark} ${spec.label.padEnd(14)} ${task.id.padEnd(16)} ${r.status} ${(r.agentMs / 1000).toFixed(0)}s${cost}`);
+    log(`  [${finished}/${jobs.length}] ${mark} ${spec.label.padEnd(14)} ${task.id.padEnd(16)} ${repeats > 1 ? `#${attempt} ` : ""}${r.status} ${(r.agentMs / 1000).toFixed(0)}s${cost}`);
   });
   return runId;
 }
@@ -74,11 +82,11 @@ async function agentVersions(specs: AgentSpec[]): Promise<Record<string, string>
   return out;
 }
 
-async function runOne(repoRoot: string, store: Store, config: Config, task: Task, spec: AgentSpec, o: RunOptions, runDir: string): Promise<RunResult> {
-  const slug = `${task.id}__${spec.label.replace(/[^A-Za-z0-9._-]/g, "_")}`;
+async function runOne(repoRoot: string, store: Store, config: Config, task: Task, spec: AgentSpec, o: RunOptions, runDir: string, attempt?: number): Promise<RunResult> {
+  const slug = `${task.id}__${spec.label.replace(/[^A-Za-z0-9._-]/g, "_")}${attempt ? `__${attempt}` : ""}`;
   const ws = join(tmpdir(), "benchmyrepo", "runs", `${slug}-${process.pid}`);
   const logPath = join(runDir, "logs", `${slug}.log`);
-  const base = { taskId: task.id, agent: spec.label, agentMs: 0, testMs: 0, linesChanged: 0 };
+  const base = { taskId: task.id, agent: spec.label, ...(attempt ? { attempt } : {}), agentMs: 0, testMs: 0, linesChanged: 0 };
   const finish = (r: Omit<RunResult, "finishedAt">): RunResult => ({ ...r, finishedAt: new Date().toISOString() });
   try {
     await createWorkspace(repoRoot, task.base, ws, config);

@@ -42,7 +42,7 @@ You get a single-file `report.html`, a `leaderboard.svg` card to share, and a `b
 ```bash
 npx benchmyrepo init   [--tasks 20] [--scan 200] [--since 2026-01-01] [--source github|git] [--test-cmd "…{files}"]
 npx benchmyrepo tasks
-npx benchmyrepo run    [--agents claude,claude:haiku,codex] [--tasks 10] [--concurrency 2] [--timeout 20] [--yolo]
+npx benchmyrepo run    [--agents claude,claude:haiku,codex] [--tasks 10] [--repeats 1] [--concurrency 2] [--timeout 20] [--yolo]
 npx benchmyrepo report [runId] [--open]
 npx benchmyrepo readme [runId] [--file README.md] [--card .github/benchmyrepo/leaderboard.svg]
 npx benchmyrepo doctor
@@ -51,9 +51,27 @@ npx benchmyrepo doctor
 - `agent:model` picks a model, for example `claude:opus` or `codex:gpt-5.5`.
 - `--yolo` lets agents run shell commands such as your test suite without asking. Without it, Claude runs with edit permissions only, Codex runs in its workspace sandbox, and Gemini auto-approves edits only. Agents run on your machine, so only use `--yolo` on code you trust.
 - Claude runs with `--setting-sources project,local`, so your personal hooks, `CLAUDE.md` and plugins don't change the result; the repo's own `.claude/` settings still apply. If you start benchmyrepo from inside an agent session, that session's variables aren't passed on to the agents.
+- `--repeats N` gives every agent N attempts at each task and reports a range instead of a rank. See [Repeats](#repeats). It costs N times as much.
 - `--resume <runId>` continues an interrupted run.
 - `readme` writes a run's card to `--card` and a short results table into your README, between a `<!-- benchmyrepo:start -->` line and a `<!-- benchmyrepo:end -->` line. The same run always produces the same files, so rerunning it leaves no diff.
 - Your tests never see `ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`, `CODEX_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `ANTHROPIC_AUTH_TOKEN` or `CURSOR_API_KEY`: they run code an agent wrote.
+
+### Repeats
+
+Agents don't give the same answer twice, so one attempt per task mixes skill with luck. `--repeats 5` runs every task five times per agent, each in a fresh copy, and shows the solve rate with a 95% range. When the ranges overlap, the table, report, card and badge say **too close to call** instead of naming a winner. This is made-up data, to show the format:
+
+```
+agent    solved  tasks  rate  range    cost    $/solve  median
+agent-a  30/50   10     60%   36%–80%  $5.00   $0.17    35s
+agent-b  27/50   10     54%   33%–74%  $15.00  $0.56    35s
+agent-c  1/50    10     2%    0%–10%   $1.00   $1.00    35s
+
+Too close to call: agent-a, agent-b (ranges overlap). Behind agent-a: agent-c.
+```
+
+Repeats are not new tasks. If an agent solves the same two PRs every time, five repeats are worth no more than one, and the range stays as wide as one attempt per task would give. The more its results change between repeats, the more the repeats count. It's a [Wilson interval](https://en.wikipedia.org/wiki/Binomial_proportion_confidence_interval#Wilson_score_interval) on an effective number of attempts, set by how much attempts at the same task agree ([`src/range.ts`](src/range.ts)). To narrow a range, more tasks usually help more than more repeats.
+
+Checking for overlap is a cautious test: two agents can really differ and still be too close to call. The GitHub Action doesn't use repeats.
 
 ### Custom agents
 
@@ -140,7 +158,7 @@ To try the README step without running agents, point `readme` mode at a run you 
 - PRs without tests can't become tasks. On many repos, most PRs get skipped (dependency bumps, docs).
 - Public repos may be in a model's training data. Use `--since` to keep only PRs merged after a model's cutoff.
 - Agents only get the PR description, but they are graded on every assertion in the PR's tests. Some of those check details the description never states, so a failure doesn't always mean broken code.
-- A handful of tasks gives a rough signal, not a ranking. Look at the raw counts, and don't read a one-task difference as a win.
+- A handful of tasks gives a rough signal, not a ranking. Look at the raw counts, and don't read a one-task difference as a win. `--repeats` puts a range on it.
 - Monorepos with per-package dependencies work if their `node_modules` are installed. PRs that change dependencies are skipped.
 - Git submodules aren't copied into workspaces.
 
