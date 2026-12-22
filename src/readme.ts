@@ -3,7 +3,7 @@
 // run gives byte-identical files, so a workflow can commit only when something changed.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
-import { computeStats, dur, money, pct, rankOf, renderCard } from "./report.js";
+import { computeStats, dur, money, pct, RANGE_NOTE, rangeText, rankOf, renderCard, repeated, verdict } from "./report.js";
 import type { RunMeta, RunResult } from "./store.js";
 
 export const START = "<!-- benchmyrepo:start -->";
@@ -42,6 +42,7 @@ const mdCell = (s: string) => s.replace(/[|\\<>[\]`*_]/g, (c) => `\\${c}`);
 /** The markdown that goes between the markers. `cardHref` is the card's path relative to the README. */
 export function renderBlock(meta: RunMeta, results: RunResult[], cardHref: string): string {
   const stats = computeStats(results);
+  const ranged = repeated(stats);
   const n = new Set(results.map((r) => r.taskId)).size;
   const errored = results.filter((r) => ERRORED.includes(r.status)).length;
   const timedOut = results.filter((r) => r.status === "timeout").length;
@@ -51,24 +52,27 @@ export function renderBlock(meta: RunMeta, results: RunResult[], cardHref: strin
   ];
   const started = meta.startedAt ? `, started ${meta.startedAt.slice(0, 16).replace("T", " ")} UTC` : "";
   const notes = [
-    `One run on ${n} merged PR${n === 1 ? "" : "s"} from this repo${started} (run \`${meta.runId}\`).`,
+    `One run on ${n} merged PR${n === 1 ? "" : "s"}${ranged && meta.repeats ? `, ${meta.repeats} attempts each,` : ""} from this repo${started} (run \`${meta.runId}\`).`,
     "Each agent got the PR's description and a copy of the code from before the PR, and was graded by the tests that shipped with the PR.",
     meta.yolo ? "Agents could run shell commands." : "Agents could edit files but not run commands.",
     errored || timedOut
       ? `${[errored ? `${errored} attempt${errored === 1 ? "" : "s"} ended in an agent or setup error` : "", timedOut ? `${timedOut} timed out` : ""].filter(Boolean).join(" and ")}; they count as unsolved.`
       : "",
     "Cost is what each agent CLI reports, not a bill.",
-    `${n} task${n === 1 ? " is" : "s is"} a small sample: compare the raw counts, and don't read a difference of a task or two as a ranking.`,
+    ranged ? `${mdCell(verdict(stats))} ${RANGE_NOTE}` : `${n} task${n === 1 ? " is" : "s is"} a small sample: compare the raw counts, and don't read a difference of a task or two as a ranking.`,
     versions.length ? `Versions: ${versions.join(", ")}.` : "",
   ].filter(Boolean);
   return [
     "<!-- Written by benchmyrepo. Everything between the benchmyrepo markers is replaced on the next run. -->",
     `[![benchmyrepo leaderboard for ${mdCell(meta.repo)}](${cardHref})](https://github.com/moshejs/benchmyrepo)`,
     "",
-    "| # | Agent | Solved | Rate | Reported cost | Median agent time |",
-    "|---|---|---|---|---|---|",
-    ...stats.map(
-      (s, i) =>
+    ...(ranged
+      ? ["| Agent | Solved | Tasks | Rate | Range | Reported cost | Median agent time |", "|---|---|---|---|---|---|---|"]
+      : ["| # | Agent | Solved | Rate | Reported cost | Median agent time |", "|---|---|---|---|---|---|"]),
+    ...stats.map((s, i) =>
+      ranged
+        ? `| ${mdCell(s.agent)}${s.model ? ` (${mdCell(s.model)})` : ""} | ${s.solved}/${s.attempted} | ${s.tasks} | ${pct(s.rate)} | ${rangeText(s)} | ${money(s.costUsd)} | ${dur(s.medianMs)} |`
+        :
         `| ${rankOf(stats, i)} | ${mdCell(s.agent)}${s.model ? ` (${mdCell(s.model)})` : ""} | ${s.solved}/${s.attempted} | ${pct(s.rate)} | ${money(s.costUsd)} | ${dur(s.medianMs)} |`,
     ),
     "",

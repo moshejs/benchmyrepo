@@ -4,7 +4,7 @@ import { agentEnv, BUILTIN_AGENTS, installedAgents } from "./agents.js";
 import { detect } from "./detect.js";
 import { formatFunnel, mineAndValidate } from "./mine.js";
 import { runBenchmark } from "./run.js";
-import { computeStats, terminalTable, writeReport } from "./report.js";
+import { computeStats, RANGE_NOTE, repeated, terminalTable, verdict, writeReport } from "./report.js";
 import { Store } from "./store.js";
 import { readRunDir, updateReadme } from "./readme.js";
 import { resolve } from "node:path";
@@ -16,7 +16,7 @@ Usage:
                      [--test-cmd "npx vitest run {files}"] [--concurrency 4]
   benchmyrepo tasks
   benchmyrepo run      [--agents claude,codex] [--tasks 10] [--concurrency 2]
-                     [--timeout 20] [--yolo] [--keep] [--resume <runId>]
+                     [--repeats 1] [--timeout 20] [--yolo] [--keep] [--resume <runId>]
   benchmyrepo report   [runId] [--open]
   benchmyrepo readme   [runId | --run-dir <dir>] [--file README.md]
                      [--card .github/benchmyrepo/leaderboard.svg]
@@ -25,7 +25,8 @@ Usage:
 init    finds merged PRs that changed source + tests, and keeps the ones whose tests
         fail before the fix and pass after it, on your machine.
 run     gives each agent the PR description in a clean copy of the repo at the
-        pre-PR commit, then grades it with the PR's own tests.
+        pre-PR commit, then grades it with the PR's own tests. --repeats N gives every
+        agent N attempts at each task (N times the cost) and reports a range, not a rank.
 report  writes report.html, leaderboard.svg and badge.svg for a run (latest by default).
 readme  writes the run's card to --card and a short table between the
         <!-- benchmyrepo:start --> and <!-- benchmyrepo:end --> lines of --file.
@@ -156,6 +157,7 @@ async function run(root: string, store: Store, argv: string[]): Promise<number> 
       agents: { type: "string" },
       tasks: { type: "string", default: "10" },
       concurrency: { type: "string", default: "2" },
+      repeats: { type: "string" },
       timeout: { type: "string", default: "20" },
       yolo: { type: "boolean", default: false },
       keep: { type: "boolean", default: false },
@@ -168,11 +170,15 @@ async function run(root: string, store: Store, argv: string[]): Promise<number> 
   let all = store.listTasks();
   if (!all.length) throw new Error("no tasks yet. Run: npx benchmyrepo init");
 
+  let repeats = Number(values.repeats ?? 1);
+  if (!Number.isInteger(repeats) || repeats < 1) throw new Error("--repeats must be a positive whole number");
   let agents: string[];
   let picked = all;
   if (values.resume) {
     const meta = store.readRunMeta(values.resume);
     agents = meta.agents;
+    if (values.repeats && repeats !== (meta.repeats ?? 1)) throw new Error(`run ${values.resume} has --repeats ${meta.repeats ?? 1}; it can't be changed when resuming`);
+    repeats = meta.repeats ?? 1;
     picked = all.filter((t) => meta.taskIds.includes(t.id));
   } else {
     agents = values.agents ? values.agents.split(",").map((s) => s.trim()).filter(Boolean) : await installedAgents();
@@ -194,6 +200,7 @@ async function run(root: string, store: Store, argv: string[]): Promise<number> 
       agents,
       tasks: picked,
       concurrency: Number(values.concurrency),
+      repeats,
       timeoutMin: Number(values.timeout),
       yolo: values.yolo!,
       keep: values.keep!,
@@ -212,7 +219,9 @@ async function report(store: Store, argv: string[]): Promise<number> {
   const results = store.readResults(runId);
   const files = writeReport(store.runDir(runId), meta, store.listTasks(), results);
   log("");
-  log(terminalTable(computeStats(results)));
+  const stats = computeStats(results);
+  log(terminalTable(stats));
+  if (repeated(stats)) log(`\n${verdict(stats)}\n${RANGE_NOTE}`);
   log("");
   log(`Report:      ${files.html}`);
   log(`Share card:  ${files.card}`);

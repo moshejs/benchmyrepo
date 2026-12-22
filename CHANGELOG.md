@@ -3,6 +3,7 @@
 ## 0.1.1 (not yet published)
 
 ### Added
+- `run --repeats N`: N attempts per task and agent, the solve rate with a 95% range, and "too close to call" instead of a rank when ranges overlap. Reports of runs without it are unchanged.
 - `benchmyrepo readme`: writes a run's card and a short results table into your README, between two marker comments.
 - A GitHub Action (`action.yml`, example in `examples/benchmyrepo.yml`) that reruns the benchmark when a coding agent ships a new release and updates the card. Tested locally only; it has not yet run on GitHub-hosted runners.
 - `init` prints how many PRs were dropped at each step and keeps the logs of rejected candidates in `.benchmyrepo/rejected/`.

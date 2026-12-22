@@ -43,6 +43,8 @@ export interface Task {
 export interface RunResult {
   taskId: string;
   agent: string;
+  /** Which repeat this was, from 1. Missing in runs without --repeats. */
+  attempt?: number;
   passed: boolean;
   status: "passed" | "failed" | "agent_error" | "timeout" | "no_changes" | "infra_error";
   agentMs: number;
@@ -63,6 +65,8 @@ export interface RunMeta {
   agents: string[];
   taskIds: string[];
   yolo: boolean;
+  /** Attempts per task and agent. Missing means 1. */
+  repeats?: number;
   /** benchmyrepo version that made the run. */
   tool?: string;
   /** `--version` output of each agent CLI, by binary name. */
